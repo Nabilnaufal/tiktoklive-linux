@@ -9,6 +9,8 @@ Linux dan MediaSDK resmi yang dijalankan melalui Wine.
 - MediaSDK resmi berhasil dimuat melalui helper Node Windows di Wine.
 - Inisialisasi MediaSDK, enumerasi kamera UVC, format kamera, encoder video,
   dan rekomendasi live berhasil diuji pada mesin pengembangan.
+- Audio WASAPI resmi berhasil menerima endpoint Wine/PipeWire dan menghasilkan
+  frame audio serta paket audio pertama melalui pipeline MediaSDK.
 - Login TikTok tetap wajib dilakukan dari UI resmi.
 - Preview penuh, semua plugin native, dan live sungguhan belum diverifikasi.
 
@@ -28,6 +30,15 @@ runtime/mediasdk-win/          # DLL pendukung MediaSDK
 Setelah layout tersedia:
 
 ```bash
+./run.sh
+```
+
+`run.sh` memberi fallback endpoint audio Wine yang terdeteksi pada mesin
+pengembangan. Endpoint dapat dioverride tanpa mengubah kode:
+
+```bash
+TLS_WINE_AUDIO_INPUT_ID='{endpoint-id}' \
+TLS_WINE_AUDIO_OUTPUT_ID='{endpoint-id}' \
 ./run.sh
 ```
 
