@@ -52,6 +52,21 @@ function decode(v) {
   return v;
 }
 
+function summarize(v) {
+  if (typeof v === "string") {
+    try {
+      const parsed = JSON.parse(v);
+      if (parsed && typeof parsed === "object") {
+        return `json{contentType=${parsed.contentType || ""},displayId=${parsed.displayId || ""},textureId=${parsed.textureId || parsed.content && parsed.content.textureId || ""}}`;
+      }
+    } catch (err) {}
+    return v.length > 180 ? `${v.slice(0, 180)}…(${v.length})` : v;
+  }
+  if (Array.isArray(v)) return `[${v.map(summarize).join(", ")}]`;
+  if (v && typeof v === "object") return `{${Object.keys(v).join(",")}}`;
+  return String(v);
+}
+
 let addon;
 try {
   addon = require(addonPath);
@@ -70,8 +85,22 @@ addon.MS_API_SetCallback(function () {
   }
 });
 
+// SharedTexture_STService uses the addon's native bridge independently of the
+// MediaSDK callback. Forward its messages over the same localhost transport.
+if (typeof addon.NativeBridgeSetRecvMessageHandler === "function") {
+  try {
+    addon.NativeBridgeSetRecvMessageHandler(function (message) {
+      log(`native callback message=${summarize(message)}`);
+      send({ type: "nativeCb", args: [encode(message)] });
+    });
+  } catch (err) {
+    log(`NativeBridgeSetRecvMessageHandler failed: ${err && err.stack || err}`);
+  }
+}
+
 let lastAlive = null;
 let lastState = null;
+let lastBridgeConnected = null;
 function pollState() {
   try {
     const alive = !!addon.MS_API_IsServerAlive();
@@ -80,6 +109,13 @@ function pollState() {
       lastAlive = alive;
       lastState = state;
       send({ type: "state", alive, state });
+    }
+  } catch (err) {}
+  try {
+    const connected = typeof addon.NativeBridgeIsConnected === "function" && !!addon.NativeBridgeIsConnected();
+    if (connected !== lastBridgeConnected) {
+      lastBridgeConnected = connected;
+      send({ type: "bridgeState", connected });
     }
   } catch (err) {}
 }
@@ -116,6 +152,9 @@ function handle(msg) {
   const method = msg.method;
   try {
     const args = decode(msg.args || []);
+    if (method === "NativeBridgeConnect" || method === "NativeBridgeDisconnect" || method === "NativeBridgeSendMessage") {
+      log(`${method} args=${summarize(args)}`);
+    }
     if (method === "init") {
       const result = addon.MS_API_Initialize(args[0]);
       send({ id, ok: true, result: encode(result) });
@@ -124,6 +163,9 @@ function handle(msg) {
       send({ id, ok: true, result: encode(result) });
     } else if (typeof addon[method] === "function") {
       const result = addon[method].apply(addon, args);
+      if (method === "NativeBridgeConnect" || method === "NativeBridgeDisconnect" || method === "NativeBridgeSendMessage") {
+        log(`${method} result=${summarize(result)}`);
+      }
       send({ id, ok: true, result: encode(result) });
     } else {
       send({ id, ok: false, error: `unknown method ${method}` });

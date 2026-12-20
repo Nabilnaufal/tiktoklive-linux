@@ -49,10 +49,19 @@ function decode(v) {
   return v;
 }
 
+function summarize(v) {
+  if (typeof v === "string") return v.length > 180 ? `${v.slice(0, 180)}…(${v.length})` : v;
+  if (Array.isArray(v)) return `[${v.map(summarize).join(", ")}]`;
+  if (v && typeof v === "object") return `{${Object.keys(v).join(",")}}`;
+  return String(v);
+}
+
 let callback = null;
+let nativeBridgeCallback = null;
 const pendingCallbacks = [];
 let serverAlive = false;
 let serverState = 2;
+let nativeBridgeConnected = false;
 let helper = null;
 let sock = null;
 let helperFailed = false;
@@ -88,6 +97,18 @@ const server = net.createServer((conn) => {
       try { msg = JSON.parse(line); } catch (err) { continue; }
       if (msg.type === "cb") dispatchCallback(decode(msg.args || []));
       else if (msg.type === "state") setState(msg.alive, msg.state);
+      else if (msg.type === "nativeCb") {
+        const args = decode(msg.args || []);
+        log(`native callback args=${summarize(args)}`);
+        if (nativeBridgeCallback) {
+          try { nativeBridgeCallback(args[0]); } catch (err) { log(`native callback threw: ${err && err.stack || err}`); }
+        }
+      }
+      else if (msg.type === "bridgeState") {
+        nativeBridgeConnected = !!msg.connected;
+        log(`bridge state connected=${nativeBridgeConnected}`);
+      }
+      else if (msg.id != null) log(`helper response id=${msg.id} ok=${!!msg.ok}${msg.error ? ` error=${msg.error}` : ""}`);
       else if (msg.type === "fatal") log(`helper fatal: ${msg.error}`);
     }
   });
@@ -141,6 +162,9 @@ function send(method, args) {
   if (helperFailed) {
     log(`cannot send ${method}: helper unavailable`);
     return false;
+  }
+  if (method === "NativeBridgeConnect" || method === "NativeBridgeDisconnect" || method === "NativeBridgeSendMessage") {
+    log(`${method} args=${summarize(args)}`);
   }
   const line = JSON.stringify({ id: nextId++, method, args: encode(args || []) }) + "\n";
   if (sock && sock.writable) {
@@ -205,18 +229,20 @@ const api = {
     return "[]";
   },
   NativeBridgeConnect() {
-    return false;
+    return send("NativeBridgeConnect", Array.from(arguments));
   },
   NativeBridgeIsConnected() {
-    return false;
+    return nativeBridgeConnected;
   },
   NativeBridgeDisconnect() {
-    return true;
+    nativeBridgeConnected = false;
+    return send("NativeBridgeDisconnect", Array.from(arguments));
   },
   NativeBridgeSendMessage() {
-    return true;
+    return send("NativeBridgeSendMessage", Array.from(arguments));
   },
   NativeBridgeSetRecvMessageHandler(fn) {
+    nativeBridgeCallback = typeof fn === "function" ? fn : null;
     return true;
   },
   DuplicateHandleFromOtherProcess() {
