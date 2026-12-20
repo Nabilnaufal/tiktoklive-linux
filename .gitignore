@@ -1,0 +1,11 @@
+# Local/proprietary artifacts. These are intentionally not committed.
+/extracted_nsis/
+/extracted_res/
+/official_1.41.2/
+/runtime/
+/port/
+/tiktok_live_studio-*.exe
+/tiktok_live_studio_downloader-*.exe
+
+# Local runtime logs and user data.
+*.log
